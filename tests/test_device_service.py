@@ -94,3 +94,46 @@ def test_repeated_offline_update_does_not_create_another_alert(
     service.update_status("RTR-101", offline_update)
 
     assert len(service.list_alerts()) == 1
+
+
+def test_empty_device_summary(service: DeviceService) -> None:
+    summary = service.get_device_summary()
+
+    assert summary.model_dump() == {
+        "total_devices": 0,
+        "online_count": 0,
+        "offline_count": 0,
+        "device_types": [],
+    }
+
+
+def test_device_summary_counts_statuses_and_unique_types(
+    service: DeviceService,
+) -> None:
+    service.register(make_device())
+    service.register(
+        DeviceCreate(
+            device_id="RTR-102",
+            name="Backup Router",
+            device_type="router",
+            ip_address="192.168.10.3",
+        )
+    )
+    service.register(
+        DeviceCreate(
+            device_id="SW-101",
+            name="Core Switch",
+            device_type="switch",
+            ip_address="192.168.10.2",
+        )
+    )
+    service.update_status("SW-101", StatusUpdate(status="offline"))
+
+    summary = service.get_device_summary()
+
+    assert summary.model_dump() == {
+        "total_devices": 3,
+        "online_count": 2,
+        "offline_count": 1,
+        "device_types": ["router", "switch"],
+    }

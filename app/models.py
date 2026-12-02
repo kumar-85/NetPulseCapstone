@@ -43,6 +43,13 @@ class DeviceResponse(DeviceFields):
     device_id: str = Field(min_length=1, max_length=100)
 
 
+class DeviceSummary(BaseModel):
+    total_devices: int
+    online_count: int
+    offline_count: int
+    device_types: list[DeviceType]
+
+
 class StatusUpdate(BaseModel):
     model_config = ConfigDict(
         json_schema_extra={"examples": [{"status": "offline"}]}
