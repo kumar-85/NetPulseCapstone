@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import structlog
+
 from app.events import create_offline_alert
 from app.models import (
     AlertResponse,
@@ -10,13 +12,19 @@ from app.models import (
 )
 from app.repositories.contracts import DeviceRepository
 
+logger = structlog.get_logger(__name__)
+
 
 class DeviceAlreadyExistsError(Exception):
-    pass
+    def __init__(self, device_id: str) -> None:
+        self.device_id = device_id
+        super().__init__(f"Device {device_id} already exists")
 
 
 class DeviceNotFoundError(Exception):
-    pass
+    def __init__(self, device_id: str) -> None:
+        self.device_id = device_id
+        super().__init__(f"Device {device_id} was not found")
 
 
 class DeviceService:
@@ -25,8 +33,10 @@ class DeviceService:
 
     def register(self, payload: DeviceCreate) -> DeviceResponse:
         if self._repository.get_device(payload.device_id) is not None:
-            raise DeviceAlreadyExistsError(f"Device {payload.device_id} already exists")
-        return self._repository.add_device(payload)
+            raise DeviceAlreadyExistsError(payload.device_id)
+        device = self._repository.add_device(payload)
+        logger.info("device_registered", device_id=device.device_id)
+        return device
 
     def list(self) -> list[DeviceResponse]:
         return self._repository.list_devices()
@@ -52,7 +62,7 @@ class DeviceService:
     def get_device(self, device_id: str) -> DeviceResponse:
         device = self._repository.get_device(device_id)
         if device is None:
-            raise DeviceNotFoundError(f"Device {device_id} was not found")
+            raise DeviceNotFoundError(device_id)
         return device
 
     def get(self, device_id: str) -> DeviceResponse:
@@ -64,13 +74,22 @@ class DeviceService:
         update: StatusUpdate,
     ) -> DeviceResponse:
         device = self.get_device(device_id)
+        previous_status = device.status
         transitioned_offline = device.status == "online" and update.status == "offline"
 
         updated_device = self._repository.update_status(device_id, update)
         if updated_device is None:
-            raise DeviceNotFoundError(f"Device {device_id} was not found")
+            raise DeviceNotFoundError(device_id)
 
         if transitioned_offline:
             create_offline_alert(self._repository, device_id)
+
+        if updated_device.status != previous_status:
+            logger.info(
+                "device_status_changed",
+                device_id=device_id,
+                old_status=previous_status,
+                new_status=updated_device.status,
+            )
 
         return updated_device
